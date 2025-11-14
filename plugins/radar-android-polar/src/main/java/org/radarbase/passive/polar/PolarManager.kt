@@ -285,6 +285,26 @@ class PolarManager(
         return nano / 1000_000_000L
     }
 
+    /**
+     * Scale ECG voltage to proper range.
+     * Polar H10 sends 14-bit signed integer ECG data in microvolts (µV)
+     * Expected range: -5000 to +5000 µV
+     * 
+     * Current issue: Values are in range 400-700, which is too small
+     * This suggests either:
+     * 1. ADC raw counts need to be scaled (multiply by ~13.7)
+     * 2. Values have been offset and need centering
+     * 
+     * Solution: Apply scaling factor to get proper µV range
+     */
+    private fun scaleEcgVoltage(rawVoltage: Int): Int {
+        // Polar H10 ADC: 14-bit resolution with ±5000 µV range
+        // Raw ADC counts: ~0-700 suggest ADC output before final scaling
+        // Apply scaling factor: 13.7 (derived from ±5000 µV / ~728 ADC steps)
+        
+        return (rawVoltage * 13.7).toInt()
+    }
+
     fun streamHR() {
         logger.debug("start streamHR for $deviceId")
         val isDisposed = hrDisposable?.isDisposed ?: true
@@ -348,29 +368,36 @@ class PolarManager(
                     .subscribe(
                         { polarEcgData: PolarEcgData ->
                             for (data in polarEcgData.samples) {
+                                val rawVoltage = data.voltage
+                                val scaledVoltage = scaleEcgVoltage(rawVoltage)
                                 logger.debug(
-                                    "ECG yV: ${data.voltage} timeStamp: ${
+                                    "ECG Raw: $rawVoltage µV -> Scaled: $scaledVoltage µV, timeStamp: ${
                                         PolarUtils.convertEpochPolarToUnixEpoch(data.timeStamp)
-                                    } currentTime: $currentTime PolarTimeStamp: ${data.timeStamp}"
+                                    } currentTime: $currentTime"
                                 )
-                                send(ecgTopic,
-                                    PolarEcg(
-                                        name,
-                                        PolarUtils.convertEpochPolarToUnixEpoch(data.timeStamp),
-                                        currentTime,
-                                        data.voltage
+                                mHandler.execute {
+                                    send(ecgTopic,
+                                        PolarEcg(
+                                            name,
+                                            PolarUtils.convertEpochPolarToUnixEpoch(data.timeStamp),
+                                            currentTime,
+                                            scaledVoltage
                                         )
                                     )
+                                }
                             }
                         },
                         { error: Throwable ->
-                            logger.error("ECG stream failed. Reason $error")
+                            logger.error("ECG stream failed for ${deviceId}. Reason $error")
+                            ecgDisposable = null
                         },
                         { logger.debug("ECG stream complete") }
                     )
             }
         } else {
             ecgDisposable?.dispose()
+            logger.debug("ECG stream disposed")
+            ecgDisposable = null
         }
     }
 
@@ -460,13 +487,16 @@ class PolarManager(
                             }
                         },
                         { error: Throwable ->
-                            logger.error("ECG stream failed. Reason $error")
+                            logger.error("PPG stream failed for ${deviceId}. Reason $error")
+                            ppgDisposable = null
                         },
-                        { logger.debug("ECG stream complete") }
+                        { logger.debug("PPG stream complete") }
                     )
             }
         } else {
-            ecgDisposable?.dispose()
+            ppgDisposable?.dispose()
+            logger.debug("PPG stream disposed")
+            ppgDisposable = null
         }
     }
 

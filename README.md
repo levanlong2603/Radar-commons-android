@@ -108,10 +108,6 @@ To only build plugins that are of interest to you, add a `gradle.skip` file in a
 If you want to contribute a feature or fix browse our [issues](https://github.com/RADAR-base/radar-commons-android/issues), and please make a pull request.
 
 ## Publishing Schemas to Maven Local
-
-While the plugin is in development phase schemas are not published centrally. To access the java generated file from avro schemas first publish them to maven local.
-To publish schemas locally to Maven, please follow these steps:
-
 1. Change your working directory to java-sdk in RADAR-Schemas.
 
 2. Run the following commands in your terminal:
